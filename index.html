@@ -237,28 +237,14 @@
       </div>
 
       <section id="controlesAutorizados" class="oculto">
-        <h3>Control de micros (IDA / REGRESO)</h3>
-        <button id="btnAbrir" onclick="abrirNuevaSalida()">
-          Abrir nueva salida
-        </button>
+        <h3>Control de micros</h3>
+        <label for="destinoParaAbrir">Destino del micro que querés abrir</label>
+        <select id="destinoParaAbrir"></select>
+        <button id="btnAbrir" onclick="abrirNuevaSalida()">Abrir salida de micro</button>
 
-        <button id="btnCerrar" class="peligro oculto"
-                onclick="cerrarSalidaActual()">
-          Cerrar salida
-        </button>
-
-        <hr>
-        <h3>Control de actividades</h3>
-        <label for="actividadParaAbrir">Actividad que querés abrir</label>
-        <select id="actividadParaAbrir"></select>
-        <button id="btnAbrirActividad" onclick="abrirActividadSeleccionada()">
-          Abrir actividad
-        </button>
-        <label for="actividadSeleccionada">Actividad abierta para escanear / cerrar</label>
-        <select id="actividadSeleccionada" onchange="cambiarActividadSeleccionada()"></select>
-        <button id="btnCerrarActividad" class="peligro" onclick="cerrarActividadSeleccionada()">
-          Cerrar actividad seleccionada
-        </button>
+        <label for="destinoParaCerrar">Salida de micro abierta para cerrar</label>
+        <select id="destinoParaCerrar"></select>
+        <button id="btnCerrar" class="peligro" onclick="cerrarSalidaActual()">Cerrar salida seleccionada</button>
       </section>
 
       <div id="zonaTrabajo" class="oculto">
@@ -276,31 +262,35 @@
         </div>
 
         <section id="pestanaEscanear" class="contenido-pestana">
-
           <label for="tipoControl">Tipo de control</label>
           <select id="tipoControl" onchange="actualizarModoEscaneo()">
-            <option value="IDA">IDA (micro)</option>
-            <option value="REGRESO">REGRESO (micro)</option>
-            <option value="ACTIVIDAD">Ingreso a actividad</option>
+            <option value="IDA">MICRO · IDA</option>
+            <option value="REGRESO">MICRO · REGRESO</option>
+            <option value="ACTIVIDAD">ACTIVIDAD · INGRESO</option>
           </select>
+
+          <div id="selectorDestinoMicro">
+            <label for="destinoMicroEscaneo">Destino del micro</label>
+            <select id="destinoMicroEscaneo" onchange="actualizarModoEscaneo()"></select>
+            <div class="nota" id="estadoMicroEscaneo"></div>
+          </div>
+
           <div id="selectorActividadEscaneo" class="oculto">
             <label for="actividadEscaneo">Actividad</label>
-            <select id="actividadEscaneo" onchange="cambiarActividadEscaneo()"></select>
+            <select id="actividadEscaneo">
+              <option value="Barco Pirata">Barco Pirata</option>
+              <option value="P12">P12</option>
+            </select>
           </div>
+
           <div id="lector"></div>
-
-          <button id="btnCamara" onclick="iniciarCamara()">
-            Activar cámara
-          </button>
-
-          <button id="btnSiguiente" class="secundario oculto"
-                  onclick="iniciarCamara()">
-            Escanear siguiente pasajero
-          </button>
-
+          <button id="btnCamara" onclick="iniciarCamara()">Activar cámara</button>
+          <button id="btnSiguiente" class="secundario oculto" onclick="iniciarCamara()">Escanear siguiente pasajero</button>
         </section>
 
         <section id="pestanaPendientes" class="contenido-pestana oculto">
+          <label for="destinoPendientes">Destino del micro</label>
+          <select id="destinoPendientes" onchange="actualizarPendientes(true)"></select>
           <div class="contador" id="contadorPendientes">
             Consultando pendientes...
           </div>
@@ -345,13 +335,17 @@
   let temporizadorPendientes = null;
   let consultandoPendientes = false;
   let idSalidaActual = "";
-  let actividadesAbiertas = [];
-  let actividadActual = "";
+  let salidasMicros = [];
+  let destinoMicroActual = "";
+  let salidaMicroSeleccionada = null;
+  let cierrePendientesGuardados = null;
+  let cierreDestinoGuardado = "";
 
-  const CATALOGO_ACTIVIDADES = [
-    "Barco Pirata", "P12", "Jurerê", "Lagoinha y Brava",
-    "Santinho e Ingleses", "Guarda do Embaú", "Joaquina y Barra"
+  const DESTINOS_MICRO = [
+    "Jurerê", "Lagoinha y Playa Brava", "Santinho e Ingleses",
+    "Guarda do Embaú", "Joaquina y Barra"
   ];
+  const ACTIVIDADES_BREAK = ["Barco Pirata", "P12"];
 
   function mostrarEstado(mensaje) {
     document.getElementById("estado").textContent = mensaje;
@@ -619,87 +613,73 @@
     }
   }
 
+  function completarSelector(id, opciones, valorSeleccionado, textoVacio) {
+    const selector = document.getElementById(id);
+    const valorAnterior = valorSeleccionado || selector.value;
+    selector.innerHTML = "";
+    if (!opciones.length) {
+      const opcion = document.createElement("option");
+      opcion.value = "";
+      opcion.textContent = textoVacio || "No hay opciones disponibles";
+      selector.appendChild(opcion);
+      selector.disabled = true;
+      return "";
+    }
+    opciones.forEach(item => {
+      const opcion = document.createElement("option");
+      opcion.value = item.value;
+      opcion.textContent = item.text;
+      selector.appendChild(opcion);
+    });
+    selector.disabled = false;
+    selector.value = opciones.some(x => x.value === valorAnterior) ? valorAnterior : opciones[0].value;
+    return selector.value;
+  }
+
   async function actualizarEstadoSalida() {
+    if (!sesion) return;
     try {
-      const resultadoMicros = await llamarAPI({
-        action: "estado",
-        tokenSesion: sesion
-      });
-      salidaActiva = Boolean(resultadoMicros && resultadoMicros.activa && resultadoMicros.salida && resultadoMicros.salida.abierta);
-      const salida = salidaActiva ? resultadoMicros.salida : null;
+      const respuesta = await llamarAPI({ action: "salidas_micros", tokenSesion: sesion });
+      salidasMicros = Array.isArray(respuesta) ? respuesta : [];
+      const abiertas = salidasMicros.filter(x => x.abierta && x.salida && x.salida.abierta);
+      const abiertasPorDestino = new Set(abiertas.map(x => x.destino));
+
+      const opcionesTodos = DESTINOS_MICRO.map(destino => ({
+        value: destino,
+        text: destino + (abiertasPorDestino.has(destino) ? " · ABIERTA" : " · CERRADA")
+      }));
+      completarSelector("destinoParaAbrir", DESTINOS_MICRO
+        .filter(x => !abiertasPorDestino.has(x)).map(x => ({value:x,text:x})), "", "Todos los destinos están abiertos");
+      completarSelector("destinoParaCerrar", abiertas.map(x => ({value:x.destino,text:x.destino})), "", "No hay micros abiertos");
+      destinoMicroActual = completarSelector("destinoMicroEscaneo", opcionesTodos, destinoMicroActual);
+      completarSelector("destinoPendientes", opcionesTodos, document.getElementById("destinoPendientes").value);
+
       const texto = document.getElementById("estadoSalida");
       const detalle = document.getElementById("detalleSalida");
-
-      if (salidaActiva) {
-        idSalidaActual = salida.id;
-        texto.textContent = "SALIDA DE MICRO ABIERTA";
+      if (abiertas.length) {
+        texto.textContent = abiertas.length + " SALIDA(S) DE MICRO ABIERTA(S)";
         texto.className = "con-salida";
-        detalle.textContent = "Semana " + salida.semana + "\nAbierta por: " + salida.abiertaPor;
+        detalle.textContent = abiertas.map(x => x.destino + " · Semana " + x.salida.semana + " · " + x.salida.abiertaPor).join("\n");
       } else {
-        idSalidaActual = "";
-        texto.textContent = "NO HAY SALIDA DE MICRO ABIERTA";
+        texto.textContent = "NO HAY SALIDAS DE MICRO ABIERTAS";
         texto.className = "sin-salida";
-        detalle.textContent = "";
+        detalle.textContent = "Las actividades Barco Pirata y P12 siguen disponibles para escanear.";
       }
-
-      const respuestaActividades = await llamarAPI({
-        action: "salidas_actividades",
-        tokenSesion: sesion
-      });
-      actividadesAbiertas = (respuestaActividades || [])
-        .filter(item => item && item.abierta && item.salida && item.salida.abierta)
-        .map(item => Object.assign({}, item.salida, { actividad: item.actividad }));
-
-      const selectorAbrir = document.getElementById("actividadParaAbrir");
-      const abiertasNombres = actividadesAbiertas.map(item => item.actividad);
-      selectorAbrir.innerHTML = "";
-      CATALOGO_ACTIVIDADES.filter(nombre => !abiertasNombres.includes(nombre)).forEach(nombre => {
-        const opcion = document.createElement("option");
-        opcion.value = nombre;
-        opcion.textContent = nombre;
-        selectorAbrir.appendChild(opcion);
-      });
-      document.getElementById("btnAbrirActividad").disabled = selectorAbrir.options.length === 0;
-      if (selectorAbrir.options.length === 0) {
-        const opcion = document.createElement("option");
-        opcion.value = "";
-        opcion.textContent = "Todas las actividades están abiertas";
-        selectorAbrir.appendChild(opcion);
-      }
-
-      const selector = document.getElementById("actividadSeleccionada");
-      const selectorEscaneo = document.getElementById("actividadEscaneo");
-      const seleccionAnterior = actividadActual;
-      [selector, selectorEscaneo].forEach(elemento => {
-        elemento.innerHTML = "";
-        actividadesAbiertas.forEach(item => {
-          const opcion = document.createElement("option");
-          opcion.value = item.actividad;
-          opcion.textContent = item.actividad;
-          elemento.appendChild(opcion);
-        });
-      });
-      if (abiertasNombres.includes(seleccionAnterior)) actividadActual = seleccionAnterior;
-      else actividadActual = abiertasNombres[0] || "";
-      selector.value = actividadActual;
-      selectorEscaneo.value = actividadActual;
-      selector.disabled = actividadesAbiertas.length === 0;
-      document.getElementById("btnCerrarActividad").disabled = actividadesAbiertas.length === 0;
 
       if (puedeAbrirSalidas) {
         document.getElementById("controlesAutorizados").classList.remove("oculto");
-        document.getElementById("btnAbrir").classList.toggle("oculto", salidaActiva);
-        document.getElementById("btnCerrar").classList.toggle("oculto", !salidaActiva);
+        document.getElementById("btnAbrir").disabled = DESTINOS_MICRO.every(x => abiertasPorDestino.has(x));
+        document.getElementById("btnCerrar").disabled = abiertas.length === 0;
       }
 
-      document.getElementById("zonaTrabajo").classList.toggle(
-        "oculto", !salidaActiva && actividadesAbiertas.length === 0
-      );
+      document.getElementById("zonaTrabajo").classList.remove("oculto");
+      const seleccion = salidasMicros.find(x => x.destino === destinoMicroActual);
+      salidaMicroSeleccionada = seleccion && seleccion.abierta ? seleccion.salida : null;
+      salidaActiva = Boolean(salidaMicroSeleccionada);
+      idSalidaActual = salidaMicroSeleccionada ? salidaMicroSeleccionada.id : "";
       actualizarModoEscaneo();
-      if (salidaActiva) await actualizarPendientes(false);
-      else {
-        document.getElementById("contadorPendientes").textContent = "No hay una salida de micro abierta.";
-        document.getElementById("listaPendientes").innerHTML = "";
+      if (document.getElementById("pestanaPendientes").classList.contains("oculto") === false) {
+        await actualizarPendientes(false);
       }
     } catch (error) {
       mostrarEstado(error.message);
@@ -708,70 +688,20 @@
 
   function actualizarModoEscaneo() {
     const modo = document.getElementById("tipoControl").value;
-    const selectorActividad = document.getElementById("selectorActividadEscaneo");
-    selectorActividad.classList.toggle("oculto", modo !== "ACTIVIDAD");
-    const habilitado = modo === "ACTIVIDAD"
-      ? actividadesAbiertas.length > 0 && Boolean(document.getElementById("actividadEscaneo").value)
-      : salidaActiva && (modo !== "IDA" || puedeAbrirSalidas);
+    const esActividad = modo === "ACTIVIDAD";
+    document.getElementById("selectorActividadEscaneo").classList.toggle("oculto", !esActividad);
+    document.getElementById("selectorDestinoMicro").classList.toggle("oculto", esActividad);
+    const destino = document.getElementById("destinoMicroEscaneo").value;
+    const item = salidasMicros.find(x => x.destino === destino);
+    const microAbierto = Boolean(item && item.abierta && item.salida && item.salida.abierta);
+    document.getElementById("estadoMicroEscaneo").textContent = microAbierto
+      ? "Salida abierta · Semana " + item.salida.semana
+      : "Este destino no tiene una salida abierta.";
+    const habilitado = esActividad
+      ? ACTIVIDADES_BREAK.includes(document.getElementById("actividadEscaneo").value)
+      : microAbierto && (modo !== "IDA" || puedeAbrirSalidas);
     document.getElementById("btnCamara").disabled = !habilitado;
     document.getElementById("btnSiguiente").disabled = !habilitado;
-    if (modo === "ACTIVIDAD") {
-      document.getElementById("actividadEscaneo").value = actividadActual;
-    }
-  }
-
-  function cambiarActividadSeleccionada() {
-    actividadActual = document.getElementById("actividadSeleccionada").value;
-    document.getElementById("actividadEscaneo").value = actividadActual;
-    actualizarModoEscaneo();
-  }
-
-  function cambiarActividadEscaneo() {
-    actividadActual = document.getElementById("actividadEscaneo").value;
-    document.getElementById("actividadSeleccionada").value = actividadActual;
-    actualizarModoEscaneo();
-  }
-
-  async function abrirActividadSeleccionada() {
-    if (!puedeAbrirSalidas) return;
-    const actividad = document.getElementById("actividadParaAbrir").value;
-    if (!actividad) return mostrarEstado("Seleccioná una actividad.");
-    const boton = document.getElementById("btnAbrirActividad");
-    boton.disabled = true;
-    try {
-      await llamarAPI({ action: "abrir_salida_actividad", tokenSesion: sesion, actividad: actividad });
-      actividadActual = actividad;
-      await actualizarEstadoSalida();
-      document.getElementById("actividadSeleccionada").value = actividad;
-      document.getElementById("actividadEscaneo").value = actividad;
-      document.getElementById("tipoControl").value = "ACTIVIDAD";
-      actualizarModoEscaneo();
-      mostrarEstado("Actividad " + actividad + " abierta correctamente.");
-    } catch (error) {
-      mostrarEstado(error.message);
-    } finally {
-      boton.disabled = false;
-    }
-  }
-
-  async function cerrarActividadSeleccionada() {
-    if (!puedeAbrirSalidas) return;
-    const actividad = document.getElementById("actividadSeleccionada").value;
-    if (!actividad) return mostrarEstado("No hay una actividad abierta seleccionada.");
-    if (!confirm("¿Confirmás que querés cerrar la actividad " + actividad + "? Esto no afecta IDA/REGRESO ni otras actividades.")) return;
-    const boton = document.getElementById("btnCerrarActividad");
-    boton.disabled = true;
-    try {
-      await llamarAPI({ action: "cerrar_salida_actividad", tokenSesion: sesion, actividad: actividad });
-      if (escaner && camaraActiva) { await escaner.stop(); camaraActiva = false; }
-      actividadActual = "";
-      await actualizarEstadoSalida();
-      mostrarEstado("Actividad " + actividad + " cerrada. Los demás controles siguen activos.");
-    } catch (error) {
-      mostrarEstado(error.message);
-    } finally {
-      boton.disabled = false;
-    }
   }
 
   function mostrarPestana(nombre) {
@@ -792,86 +722,65 @@
     if (!escanear) actualizarPendientes(true);
   }
 
+  function mostrarListaPendientes(pendientes) {
+    const lista = document.getElementById("listaPendientes");
+    lista.innerHTML = "";
+    if (!pendientes.length) {
+      const mensaje = document.createElement("div");
+      mensaje.className = "sin-pendientes";
+      mensaje.textContent = "✓ TODOS LOS PASAJEROS REGISTRADOS TIENEN SU REGRESO.";
+      lista.appendChild(mensaje);
+      return;
+    }
+    pendientes.forEach((p, i) => {
+      const item = document.createElement("div");
+      item.className = "item-pendiente";
+      const nombre = document.createElement("strong");
+      nombre.textContent = (i + 1) + ". " + p.apellido + ", " + p.nombre;
+      const telefono = document.createElement("div");
+      telefono.textContent = "Teléfono: " + (p.telefono || "No informado");
+      const grupo = document.createElement("div");
+      grupo.textContent = "Grupo: " + p.grupo;
+      const coordinador = document.createElement("div");
+      coordinador.textContent = "Coordinador: " + (p.coordinador || "No asignado");
+      item.appendChild(nombre); item.appendChild(telefono); item.appendChild(grupo); item.appendChild(coordinador);
+      lista.appendChild(item);
+    });
+  }
+
   async function actualizarPendientes(mostrarMensaje) {
     if (!sesion || consultandoPendientes) return;
-
     consultandoPendientes = true;
-
     try {
-      const resultado = await llamarAPI({
-        action: "pendientes",
-        tokenSesion: sesion
-      });
-
-      if (!resultado.activa) {
-        document.getElementById("contadorPendientes").textContent =
-          "No hay una salida abierta.";
-        document.getElementById("listaPendientes").innerHTML = "";
-        return;
-      }
-
+      const destino = document.getElementById("destinoPendientes").value;
+      const resultado = await llamarAPI({ action: "pendientes_micro", tokenSesion: sesion, destino: destino });
       const pendientes = resultado.pendientes || [];
       const contador = document.getElementById("contadorPendientes");
-      const lista = document.getElementById("listaPendientes");
-
-      contador.textContent =
-        "PENDIENTES DE REGRESO: " + pendientes.length;
-
-      lista.innerHTML = "";
-
-      if (pendientes.length === 0) {
-        const mensaje = document.createElement("div");
-        mensaje.className = "sin-pendientes";
-        mensaje.textContent = "✓ TODOS LOS PASAJEROS REGISTRADOS TIENEN SU REGRESO.";
-        lista.appendChild(mensaje);
-      } else {
-        pendientes.forEach((p, i) => {
-          const item = document.createElement("div");
-          item.className = "item-pendiente";
-
-          const nombre = document.createElement("strong");
-          nombre.textContent = (i + 1) + ". " + p.apellido + ", " + p.nombre;
-
-          const telefono = document.createElement("div");
-          telefono.textContent = "Teléfono: " + (p.telefono || "No informado");
-
-          const grupo = document.createElement("div");
-          grupo.textContent = "Grupo: " + p.grupo;
-
-          const coordinador = document.createElement("div");
-          coordinador.textContent = "Coordinador: " + (p.coordinador || "No asignado");
-
-          item.appendChild(nombre);
-          item.appendChild(telefono);
-          item.appendChild(grupo);
-          item.appendChild(coordinador);
-          lista.appendChild(item);
-        });
+      if (!resultado.activa) {
+        if (cierreDestinoGuardado === destino && Array.isArray(cierrePendientesGuardados)) {
+          contador.textContent = "PENDIENTES AL CIERRE · " + destino + ": " + cierrePendientesGuardados.length;
+          mostrarListaPendientes(cierrePendientesGuardados);
+        } else {
+          contador.textContent = "No hay una salida abierta para " + destino + ".";
+          document.getElementById("listaPendientes").innerHTML = "";
+        }
+        return;
       }
-
-      document.getElementById("horaActualizacion").textContent =
-        "Última actualización: " + new Date().toLocaleTimeString();
-
-      if (mostrarMensaje) {
-        mostrarEstado("Lista de pendientes actualizada.");
-      }
-
+      contador.textContent = "PENDIENTES DE REGRESO · " + destino + ": " + pendientes.length;
+      mostrarListaPendientes(pendientes);
+      document.getElementById("horaActualizacion").textContent = "Última actualización: " + new Date().toLocaleTimeString();
+      if (mostrarMensaje) mostrarEstado("Pendientes actualizados para " + destino + ".");
     } catch (error) {
       if (mostrarMensaje) mostrarEstado(error.message);
-    } finally {
-      consultandoPendientes = false;
-    }
+    } finally { consultandoPendientes = false; }
   }
 
   function iniciarActualizacionAutomatica() {
     detenerActualizacionAutomatica();
-
     temporizadorPendientes = setInterval(async () => {
       if (!sesion) return;
-
-      // actualizarEstadoSalida ya consulta pendientes cuando
-      // la salida está abierta; evitamos repetir esa misma consulta.
       await actualizarEstadoSalida();
+      if (!document.getElementById("pestanaPendientes").classList.contains("oculto")) await actualizarPendientes(false);
     }, 5000);
   }
 
@@ -884,215 +793,103 @@
 
   async function abrirNuevaSalida() {
     if (!puedeAbrirSalidas) return;
-
+    const destino = document.getElementById("destinoParaAbrir").value;
+    if (!destino) return mostrarEstado("Seleccioná el destino del micro.");
     const boton = document.getElementById("btnAbrir");
     boton.disabled = true;
-
     try {
-      await llamarAPI({
-        action: "abrir_salida",
-        tokenSesion: sesion
-      });
-
+      await llamarAPI({ action: "abrir_salida_micro", tokenSesion: sesion, destino: destino });
+      cierreDestinoGuardado = "";
+      cierrePendientesGuardados = null;
+      destinoMicroActual = destino;
+      document.getElementById("destinoMicroEscaneo").value = destino;
+      document.getElementById("destinoPendientes").value = destino;
       await actualizarEstadoSalida();
       mostrarPestana("escanear");
-
-      mostrarEstado(
-        "Nueva salida abierta correctamente para todos los coordinadores."
-      );
-
-    } catch (error) {
-      mostrarEstado(error.message);
-    } finally {
-      boton.disabled = false;
-    }
+      mostrarEstado("Salida de micro abierta para " + destino + ". Las actividades siguen funcionando en paralelo.");
+    } catch (error) { mostrarEstado(error.message); }
+    finally { boton.disabled = false; }
   }
 
   async function cerrarSalidaActual() {
-    if (!puedeAbrirSalidas || !salidaActiva) return;
-
-    mostrarPestana("pendientes");
+    if (!puedeAbrirSalidas) return;
+    const destino = document.getElementById("destinoParaCerrar").value;
+    if (!destino) return mostrarEstado("No hay una salida de micro seleccionada para cerrar.");
+    document.getElementById("destinoPendientes").value = destino;
     await actualizarPendientes(false);
-
-    const confirmar = confirm(
-      "Antes de cerrar, revisá la pestaña PENDIENTES.\n\n" +
-      "¿Confirmás que querés cerrar esta salida?"
-    );
-
-    if (!confirmar) {
-      mostrarEstado("Cierre cancelado. La salida continúa abierta.");
-      return;
-    }
-
+    if (!confirm("¿Confirmás que querés cerrar la salida de " + destino + "? Revisá los pendientes de regreso.")) return;
     const boton = document.getElementById("btnCerrar");
     boton.disabled = true;
-
     try {
-      const resultado = await llamarAPI({
-        action: "cerrar_salida",
-        tokenSesion: sesion
-      });
-
-      salidaActiva = false;
-
-      if (escaner && camaraActiva) {
-        await escaner.stop();
-        camaraActiva = false;
-      }
-
+      const resultado = await llamarAPI({ action: "cerrar_salida_micro", tokenSesion: sesion, destino: destino });
+      if (escaner && camaraActiva) { try { await escaner.stop(); } catch (e) {} camaraActiva = false; }
       const pendientes = resultado.pendientes || [];
-      const contador = document.getElementById("contadorPendientes");
-      const lista = document.getElementById("listaPendientes");
-
-      contador.textContent =
-        "PENDIENTES AL CIERRE: " + pendientes.length;
-
-      lista.innerHTML = "";
-
-      if (pendientes.length === 0) {
-        const mensaje = document.createElement("div");
-        mensaje.className = "sin-pendientes";
-        mensaje.textContent = "✓ NO HAY PASAJEROS PENDIENTES DE REGRESO.";
-        lista.appendChild(mensaje);
-      } else {
-        pendientes.forEach((p, i) => {
-          const item = document.createElement("div");
-          item.className = "item-pendiente";
-
-          const nombre = document.createElement("strong");
-          nombre.textContent = (i + 1) + ". " + p.apellido + ", " + p.nombre;
-
-          const telefono = document.createElement("div");
-          telefono.textContent = "Teléfono: " + (p.telefono || "No informado");
-
-          const grupo = document.createElement("div");
-          grupo.textContent = "Grupo: " + p.grupo;
-
-          const coordinador = document.createElement("div");
-          coordinador.textContent = "Coordinador: " + (p.coordinador || "No asignado");
-
-          item.appendChild(nombre);
-          item.appendChild(telefono);
-          item.appendChild(grupo);
-          item.appendChild(coordinador);
-          lista.appendChild(item);
-        });
-      }
-
-      document.getElementById("horaActualizacion").textContent =
-        "Salida cerrada por " + nombreCoordinador;
-
+      document.getElementById("contadorPendientes").textContent = "PENDIENTES AL CIERRE · " + destino + ": " + pendientes.length;
+      document.getElementById("horaActualizacion").textContent = "Salida cerrada por " + nombreCoordinador;
       await actualizarEstadoSalida();
+      cierreDestinoGuardado = destino;
+      cierrePendientesGuardados = pendientes;
+      mostrarPestana("pendientes");
+      document.getElementById("contadorPendientes").textContent = "PENDIENTES AL CIERRE · " + destino + ": " + pendientes.length;
+      mostrarListaPendientes(pendientes);
+      document.getElementById("horaActualizacion").textContent = "Salida cerrada por " + nombreCoordinador;
+      mostrarEstado("SALIDA DE " + destino.toUpperCase() + " CERRADA. Pendientes de regreso: " + pendientes.length + ". Las demás salidas y actividades no se modificaron.");
+    } catch (error) { mostrarEstado(error.message); }
+    finally { boton.disabled = false; }
+  }
 
-      document.getElementById("zonaTrabajo").classList.remove("oculto");
-      document.getElementById("pestanaPendientes").classList.remove("oculto");
-      document.getElementById("pestanaEscanear").classList.add("oculto");
-      document.getElementById("tabPendientes").classList.add("activa");
-      document.getElementById("tabEscanear").classList.remove("activa");
-
-      document.getElementById("avisoCierre").classList.remove("oculto");
-
-      mostrarEstado(
-        "SALIDA CERRADA CORRECTAMENTE.\n" +
-        "Pendientes de regreso: " + pendientes.length
-      );
-
-    } catch (error) {
-      mostrarEstado(error.message);
-    } finally {
-      boton.disabled = false;
-    }
+  function controlEscaneoDisponible() {
+    const modo = document.getElementById("tipoControl").value;
+    if (modo === "ACTIVIDAD") return ACTIVIDADES_BREAK.includes(document.getElementById("actividadEscaneo").value);
+    const destino = document.getElementById("destinoMicroEscaneo").value;
+    const salida = salidasMicros.find(x => x.destino === destino);
+    return Boolean(salida && salida.abierta && salida.salida && salida.salida.abierta && (modo !== "IDA" || puedeAbrirSalidas));
   }
 
   async function iniciarCamara() {
-    const modo = document.getElementById("tipoControl").value;
-    const disponible = modo === "ACTIVIDAD"
-      ? actividadesAbiertas.some(item => item.actividad === document.getElementById("actividadEscaneo").value)
-      : salidaActiva && (modo !== "IDA" || puedeAbrirSalidas);
-    if (!sesion || camaraActiva || !disponible) return;
-
-    if (!window.isSecureContext ||
-        !navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia) {
+    if (!sesion || camaraActiva || !controlEscaneoDisponible()) {
+      actualizarModoEscaneo();
+      return;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       mostrarEstado("La cámara requiere una conexión HTTPS.");
       return;
     }
-
     procesando = false;
-
     document.getElementById("btnCamara").classList.add("oculto");
     document.getElementById("btnSiguiente").classList.add("oculto");
-
     try {
       if (!escaner) escaner = new Html5Qrcode("lector");
-
       mostrarEstado("Solicitando acceso a la cámara...");
-
-      await escaner.start(
-        { facingMode: "environment" },
-        {
-          fps: 15,
-          qrbox: { width: 280, height: 280 },
-          aspectRatio: 1.0
-        },
-        codigo => procesarQR(codigo),
-        () => {}
-      );
-
+      await escaner.start({ facingMode: "environment" }, { fps: 15, qrbox: { width: 280, height: 280 }, aspectRatio: 1.0 }, codigo => procesarQR(codigo), () => {});
       camaraActiva = true;
       mostrarEstado("Cámara activa. Enfocá el QR del pasajero.");
-
     } catch (error) {
       camaraActiva = false;
       document.getElementById("btnCamara").classList.remove("oculto");
-
-      mostrarEstado(
-        "No se pudo activar la cámara.\n" + (error.message || error)
-      );
+      mostrarEstado("No se pudo activar la cámara.\n" + (error.message || error));
     }
   }
 
   async function procesarQR(codigoQR) {
-    if (procesando || !sesion) return;
-    const modo = document.getElementById("tipoControl").value;
-    if (modo === "ACTIVIDAD") {
-      actividadActual = document.getElementById("actividadEscaneo").value;
-      if (!actividadActual || !actividadesAbiertas.some(item => item.actividad === actividadActual)) {
-        mostrarEstado("Seleccioná una actividad que esté abierta.");
-        return;
-      }
-    } else {
-      const etapaValidada = document.getElementById("tipoControl").value;
-      if (!salidaActiva) { mostrarEstado("No hay una salida de micro abierta."); return; }
-      if (etapaValidada === "IDA" && !puedeAbrirSalidas) {
-        mostrarEstado("No tenés autorización para registrar la IDA."); return;
-      }
-    }
+    if (procesando || !sesion || !controlEscaneoDisponible()) return;
     procesando = true;
+    const modo = document.getElementById("tipoControl").value;
     try {
-      await escaner.stop();
+      if (escaner && camaraActiva) await escaner.stop();
       camaraActiva = false;
       let resultado;
       if (modo === "ACTIVIDAD") {
-        mostrarEstado("Verificando permiso para " + actividadActual + "...");
-        resultado = await llamarAPI({
-          action: "ingreso_actividad", tokenSesion: sesion,
-          tokenQR: codigoQR, actividad: actividadActual
-        });
-        mostrarEstado("✓ INGRESO AUTORIZADO\n\n" + resultado.nombre +
-          "\nActividad: " + resultado.actividad +
-          "\nCoordinador: " + resultado.coordinador);
+        const actividad = document.getElementById("actividadEscaneo").value;
+        mostrarEstado("Verificando autorización para " + actividad + "...");
+        resultado = await llamarAPI({ action: "ingreso_actividad", tokenSesion: sesion, tokenQR: codigoQR, actividad: actividad });
+        mostrarEstado("✓ INGRESO AUTORIZADO\n\n" + resultado.nombre + "\nActividad: " + resultado.actividad + "\nCoordinador: " + resultado.coordinador);
       } else {
-        const etapa = modo;
-        mostrarEstado("Registrando " + etapa + "...");
-        resultado = await llamarAPI({
-          action: "scan", tokenSesion: sesion,
-          tokenQR: codigoQR, etapa: etapa
-        });
-        mostrarEstado("✓ REGISTRO CORRECTO\n\n" + resultado.nombre +
-          "\n" + resultado.etapa +
-          "\nCoordinador: " + resultado.coordinador +
-          "\nSemana: " + resultado.semana);
+        const destino = document.getElementById("destinoMicroEscaneo").value;
+        mostrarEstado("Registrando " + modo + " · " + destino + "...");
+        resultado = await llamarAPI({ action: "scan", tokenSesion: sesion, tokenQR: codigoQR, etapa: modo, destino: destino });
+        mostrarEstado("✓ REGISTRO CORRECTO\n\n" + resultado.nombre + "\n" + resultado.etapa + " · " + resultado.destino + "\nCoordinador: " + resultado.coordinador + "\nSemana: " + resultado.semana);
+        document.getElementById("destinoPendientes").value = destino;
         actualizarPendientes(false);
       }
     } catch (error) {
@@ -1127,8 +924,11 @@
     procesando = false;
     salidaActiva = false;
     idSalidaActual = "";
-    actividadesAbiertas = [];
-    actividadActual = "";
+    salidasMicros = [];
+    destinoMicroActual = "";
+    salidaMicroSeleccionada = null;
+    cierrePendientesGuardados = null;
+    cierreDestinoGuardado = "";
 
     document.getElementById("panel").classList.add("oculto");
     document.getElementById("login").classList.remove("oculto");
